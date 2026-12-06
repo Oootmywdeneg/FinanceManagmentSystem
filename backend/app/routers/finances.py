@@ -428,12 +428,17 @@ def ensure_category_name_free(db: Session, user: User, name: str, slug: str, exc
 
 @router.get("/expenses", response_model=list[ExpenseListItem])
 def list_expenses(
+    month: Optional[str] = Query(
+        None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$", description="Miesiąc YYYY-MM (domyślnie bieżący)"
+    ),
     category_id: Optional[int] = Query(None, description="Filtr: id kategorii"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Wydatki użytkownika od najnowszych, opcjonalnie tylko z jednej kategorii."""
     process_due_subscriptions(db, user_id=current_user.id)
+    year, mon = map(int,(month or date.today().strftime("%Y-%m")).split("-"))
+    start,end = date(year,mon,1), date(*get_next_month(year,mon),1)
     query = (
         db.query(Transaction, Category.name)
         .join(Category, Transaction.category_id == Category.id)
@@ -441,12 +446,13 @@ def list_expenses(
             Transaction.user_id == current_user.id,
             Transaction.deleted_at.is_(None),
             Transaction.type == "Expense",
+            Transaction.transaction_date >= start,
+            Transaction.transaction_date < end,
         )
     )
     if category_id is not None:
         query = query.filter(Transaction.category_id == category_id)
-    # shortcut: zawsze 100 najnowszych wydatków; dodać stronicowanie ("Pokaż starsze"), gdy lista urośnie
-    rows = query.order_by(Transaction.transaction_date.desc(), Transaction.created_at.desc()).limit(100).all()
+    rows = query.order_by(Transaction.transaction_date.desc(), Transaction.created_at.desc()).all()
     return [
         ExpenseListItem(
             id=tx.id,

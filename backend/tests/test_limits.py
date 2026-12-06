@@ -4,6 +4,7 @@ import pytest
 from app.routers.finances import slugify
 from app.schemas.finances import CategoryCreate, LimitUpdate
 from pydantic import ValidationError
+from app.routers.finances import get_next_month, slugify
 
 
 def test_limit_update_validation():
@@ -29,3 +30,7 @@ def test_category_create_validation():
   for bad in ("", "red", "#fff", "#12345g", "3b6ff5", "#3b6ff5;"):
     with pytest.raises(ValidationError):
       CategoryCreate(name="Kawa", color=bad)
+
+def test_get_next_month():
+  assert get_next_month(2026, 11) == (2026, 12)
+  assert get_next_month(2026, 12) == (2027, 1)

@@ -79,8 +79,8 @@ export const api = {
   updateCategory: (id, name, color) =>
     authed(`/finances/categories/${id}`, { method: 'PATCH', body: { name, color } }),
   deleteCategory: (id) => authed(`/finances/categories/${id}`, { method: 'DELETE' }),
-  expenses: (categoryId) =>
-    authed(categoryId == null ? '/finances/expenses' : `/finances/expenses?category_id=${categoryId}`),
+  expenses: (month, categoryId) =>
+    authed(`/finances/expenses?month=${month}${categoryId == null ? '' : `&category_id=${categoryId}`}`),
   setLimit: (categoryId, body) => authed(`/finances/limits/${categoryId}`, { method: 'PUT', body }),
   deleteLimit: (categoryId) => authed(`/finances/limits/${categoryId}`, { method: 'DELETE' }),
   reports: (month) =>

@@ -1,12 +1,27 @@
 import { useEffect, useState } from 'react'
 import Sidebar from '../components/Sidebar'
-import { IconMenu, IconPencil, IconPlus, IconWallet } from '../components/Icons'
 import { api, errorMessage } from '../api'
 import { formatMoney } from '../format'
+import { IconChevronLeft, IconChevronRight, IconMenu, IconPencil, IconPlus, IconWallet } from '../components/Icons'
 
 const PINNED_COUNT = 5
 const DEFAULT_COLOR = '#3b6ff5'
+function currentMonth() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
 
+function shiftMonth(month, delta) {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1); 
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function monthLabel(month) { 
+  const [y, m] = month.split('-').map(Number);
+  const label = new Date(y, m - 1, 1).toLocaleDateString('pl-PL', { month: 'long', year: 'numeric' }); // Виправлено Dete -> Date
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
 export default function Expenses() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [categories, setCategories] = useState([])
@@ -16,6 +31,7 @@ export default function Expenses() {
   const [reloadKey, setReloadKey] = useState(0)
   const [editor, setEditor] = useState(null)
   const [editorError, setEditorError] = useState('')
+  const [month, setMonth] = useState(currentMonth)
 
   useEffect(() => {
     api.categories().then((result) => {
@@ -27,13 +43,13 @@ export default function Expenses() {
   useEffect(() => {
     let active = true
     setExpenses(null)
-    api.expenses(selectedId).then((result) => {
+    api.expenses(month,selectedId).then((result) => {
       if (active) setExpenses(result.ok ? result.data : [])
     })
     return () => {
       active = false
     }
-  }, [selectedId, reloadKey])
+  }, [month,selectedId, reloadKey])
 
   // 5 najczęściej używanych (stabilne sortowanie: przy remisie kolejność listy domyślnej) + własne
   const top = [...categories].sort((a, b) => b.usage_count - a.usage_count).slice(0, PINNED_COUNT)
@@ -110,7 +126,6 @@ export default function Expenses() {
       </span>
     )
   }
-
   return (
     <div className="shell">
       {sidebarOpen ? (
@@ -127,6 +142,17 @@ export default function Expenses() {
               </button>
               <h1>Wydatki osobiste</h1>
             </div>
+          </div>
+                    <div className="calendar-nav-buttons">
+            <button type="button" className="cal-nav-btn" aria-label="Poprzedni miesiąc"
+              onClick={() => setMonth((m) => shiftMonth(m, -1))}>
+              <IconChevronLeft size={16} />
+            </button>
+            <span aria-live="polite">{monthLabel(month)}</span>
+            <button type="button" className="cal-nav-btn" aria-label="Następny miesiąc"
+              onClick={() => setMonth((m) => shiftMonth(m, 1))}>
+              <IconChevronRight size={16} />
+            </button>
           </div>
         </header>
 
@@ -147,7 +173,7 @@ export default function Expenses() {
 
           {expenses === null ? null : expenses.length === 0 ? (
             <p className="muted" style={{ marginTop: 16 }}>
-              {selectedId === null ? 'Brak wydatków.' : 'Brak wydatków w tej kategorii.'}
+              {selectedId === null ? 'Brak wydatków w tym miesiącu.' : 'Brak wydatków z tej kategorii w tym miesiącu.'}
             </p>
           ) : (
             <ul className="tx-list">
