@@ -2,6 +2,7 @@ import logging
 
 from app import config
 from app.database import Base, engine
+from app.households import ensure_default_categories
 from app.models import category, household, receipt, recurring_subscription, refresh_token, transaction, user, user_profile, user_settings, exchange_rate, transaction_split, receipt_item, settlement, household_member, household_invitation
 from app.routers import auth, finances
 from fastapi import FastAPI
@@ -19,7 +20,14 @@ app = FastAPI(title="Finance Management API", version="1.0.0")
 
 @app.on_event("startup")
 def on_startup():
-  """Przy starcie serwera sprawdza i dolicza zaległe subskrypcje cykliczne."""
+  """Przy starcie serwera dodaje brakujące kategorie domyślne oraz dolicza zaległe subskrypcje cykliczne."""
+  try:
+    with Session(engine) as db:
+      added = ensure_default_categories(db)
+      if added:
+        logging.getLogger("app.categories").info("Dodano %s domyślnych kategorii wydatków", added)
+  except Exception as exc:
+    logging.getLogger("app.categories").warning("Nie udało się dodać kategorii domyślnych: %s", exc)
   try:
     with Session(engine) as db:
       finances.process_due_subscriptions(db)
