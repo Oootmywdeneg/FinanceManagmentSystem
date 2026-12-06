@@ -26,7 +26,10 @@ psql "postgresql://finance:finance@localhost:5432/finance" -f database/migration
 psql "postgresql://finance:finance@localhost:5432/finance" -f database/migrations/003_default_categories.sql
 ```
 
-Migracja 003 tworzy domyślną listę kategorii wydatków — uruchom ją także na świeżej bazie (po `schema.sql` i seedzie).
+Migracja 003 tworzy domyślną listę kategorii wydatków. Na czystej bazie nie trzeba jej uruchamiać ręcznie:
+backend przy starcie sam dodaje brakujące kategorie domyślne, a rejestracja tworzy użytkownikowi portfel osobisty
+(konta założone wcześniej dostają portfel przy pierwszym wydatku). Po `docker compose down -v` nowy użytkownik
+może od razu dodać wydatek bez ręcznego SQL.
 
 ## Uwierzytelnianie
 

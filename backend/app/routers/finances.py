@@ -4,6 +4,7 @@ import unicodedata
 from datetime import date, timedelta
 from typing import Optional
 from app.database import get_db
+from app.households import resolve_household_id
 from app.models.category import Category, CategoryLimit
 from app.models.recurring_subscription import RecurringSubscription
 from app.models.transaction import Transaction
@@ -285,10 +286,14 @@ def create_expense(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    """Dodaje wydatek do portfela osobistego (lub wspólnego, jeśli użytkownik do niego należy)."""
+    # Tylko kategorie domyślne i własne użytkownika — cudza kategoria daje 404
     if not visible_expense_categories(db, current_user).filter(Category.id == payload.category_id).first():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nie znaleziono kategorii.")
+    # Cudzy portfel daje 403; brak portfela w żądaniu = portfel osobisty
+    household_id = resolve_household_id(db, current_user, payload.household_id)
     new_tx = Transaction(
-        household_id=payload.household_id,
+        household_id=household_id,
         user_id=current_user.id,
         category_id=payload.category_id,
         amount=payload.amount,
@@ -491,7 +496,7 @@ def set_category_limit(
     if limit is None:
         limit = CategoryLimit(
             user_id=current_user.id,
-            household_id=payload.household_id,
+            household_id=resolve_household_id(db, current_user, payload.household_id),
             category_id=category_id,
         )
         db.add(limit)
@@ -730,7 +735,7 @@ def create_subscription(
     if not cat:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Wybrana kategoria nie istnieje.")
 
-    household_id = payload.household_id or current_user.personal_household_id or 1
+    household_id = resolve_household_id(db, current_user, payload.household_id)
     today = date.today()
     this_month_due = get_billing_date_for_month(today.year, today.month, payload.billing_day)
 

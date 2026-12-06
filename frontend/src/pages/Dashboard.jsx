@@ -12,9 +12,6 @@ import {
 import { api, errorMessage } from '../api'
 import { convertFromPln, formatMoney, formatParts } from '../format'
 
-// Tymczasowo jeden portfel osobisty, dopóki rejestracja nie tworzy go automatycznie
-const PERSONAL_HOUSEHOLD_ID = 1
-
 const DAILY_LIMIT = 120
 const DAILY_SPENT = 18
 
@@ -85,11 +82,14 @@ export default function Dashboard({ firstName, onLogout }) {
   const transactions = dashboard?.transactions ?? []
   // Kategorie z limitem; "spent" to suma prawdziwych wydatków z bieżącego miesiąca (liczona w API)
   const activeLimits = (dashboard?.category_limits ?? []).filter((item) => item.limit != null)
-  // Wszystkie kategorie dla formularza i okna limitów; brak wpisu w API = brak limitu
+  // Wszystkie kategorie z API (domyślne i własne) dla formularza i okna limitów; brak wpisu w API = brak limitu.
+  // id = numer kategorii z bazy, slug = klucz, po którym pulpit zwraca limity
   const categoryLimits = categories.map((cat) => {
     const fromApi = activeLimits.find((item) => item.id === cat.slug)
-    return { id: cat.slug, dbId: cat.id, label: cat.name, spent: fromApi?.spent ?? 0, limit: fromApi?.limit ?? null }
+    return { id: cat.id, slug: cat.slug, label: cat.name, spent: fromApi?.spent ?? 0, limit: fromApi?.limit ?? null }
   })
+  // Pole <select> trzyma wartość jako tekst
+  const findCategory = (value) => categoryLimits.find((cat) => String(cat.id) === value)
   const totalParts = formatParts(convertFromPln(dashboard?.expenses ?? 0, currency))
   const visibleTransactions = showAll ? transactions : transactions.slice(0, 4)
 
@@ -102,7 +102,7 @@ export default function Dashboard({ firstName, onLogout }) {
   }
 
   function openAddExpense() {
-    setExpenseForm({ ...EMPTY_EXPENSE, categoryId: categoryLimits[0]?.id ?? '' })
+    setExpenseForm({ ...EMPTY_EXPENSE, categoryId: categoryLimits[0] ? String(categoryLimits[0].id) : '' })
     setExpenseError('')
     setLimitDraft(null)
     setAddOpen(true)
@@ -125,8 +125,8 @@ export default function Dashboard({ firstName, onLogout }) {
       return
     }
     const result = remove
-      ? await api.deleteLimit(cat.dbId)
-      : await api.setLimit(cat.dbId, { limit_amount: amount, household_id: PERSONAL_HOUSEHOLD_ID })
+      ? await api.deleteLimit(cat.id)
+      : await api.setLimit(cat.id, { limit_amount: amount })
     if (!result.ok) {
       setLimitError(errorMessage(result.data, 'Nie udało się zapisać limitu.'))
       return
@@ -199,17 +199,16 @@ export default function Dashboard({ firstName, onLogout }) {
       setExpenseError('Podaj datę wydatku.')
       return
     }
-    const category = categoryLimits.find((cat) => cat.id === expenseForm.categoryId)
+    const category = findCategory(expenseForm.categoryId)
     if (!category) {
       setExpenseError('Wybierz kategorię.')
       return
     }
-    // Zapis wydatku w bazie, potem odświeżenie pulpitu z API
+    // Zapis wydatku w bazie (backend sam wybiera portfel osobisty), potem odświeżenie pulpitu z API
     const result = await api.addExpense({
       amount,
       currency: 'PLN',
-      category_id: category.dbId,
-      household_id: PERSONAL_HOUSEHOLD_ID,
+      category_id: category.id,
       transaction_date: expenseForm.transactionDate,
       description: expenseForm.description.trim() || null,
     })
@@ -218,9 +217,9 @@ export default function Dashboard({ firstName, onLogout }) {
       return
     }
     setAddOpen(false)
-    const spentBefore = activeLimits.find((item) => item.id === category.id)?.spent ?? 0
+    const spentBefore = activeLimits.find((item) => item.id === category.slug)?.spent ?? 0
     const data = await loadDashboard()
-    const after = data?.category_limits.find((item) => item.id === category.id && item.limit != null)
+    const after = data?.category_limits.find((item) => item.id === category.slug && item.limit != null)
     if (after) {
       const ratio = after.spent / after.limit
       const crossed = [0.6, 0.8, 1].some((t) => spentBefore / after.limit < t && ratio >= t)
@@ -511,7 +510,7 @@ export default function Dashboard({ firstName, onLogout }) {
                     </option>
                   ))}
                 </select>
-                {renderLimitLine(categoryLimits.find((cat) => cat.id === expenseForm.categoryId))}
+                {renderLimitLine(findCategory(expenseForm.categoryId))}
               </div>
 
               <div className="field">

@@ -40,7 +40,7 @@ class ExpenseCreate(BaseModel):
     category_id: int
     transaction_date: date
     description: Optional[str] = None
-    household_id: int
+    household_id: Optional[int] = None  # Brak = portfel osobisty zalogowanego użytkownika
 
 
 class TransactionItem(BaseModel):
@@ -96,7 +96,7 @@ class ExpenseListItem(BaseModel):
 
 class LimitUpdate(BaseModel):
     limit_amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
-    household_id: int
+    household_id: Optional[int] = None  # Brak = portfel osobisty zalogowanego użytkownika
 
 
 class DashboardData(BaseModel):

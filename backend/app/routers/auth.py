@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from app import config
 from app.database import get_db
+from app.households import create_personal_household
 from app.mailer import send_email
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
@@ -144,6 +145,8 @@ def register(
   )
   db.add(user)
   db.flush()
+  # Każde nowe konto od razu ma portfel osobisty, do którego trafiają wydatki
+  create_personal_household(db, user)
   db.add(
       UserProfile(
           user_id=user.id,
