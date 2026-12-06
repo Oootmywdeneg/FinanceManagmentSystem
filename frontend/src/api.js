@@ -67,6 +67,8 @@ export const api = {
   },
   me: () => authed('/auth/me'),
   savePreferences: (body) => authed('/auth/me/preferences', { method: 'PATCH', body }),
+  dashboardSettings: () => authed('/auth/me/settings'),
+  saveDashboardSettings: (body) => authed('/auth/me/settings', { method: 'PUT', body }),
   verifyEmail: (token) => request('/auth/verify-email', { method: 'POST', body: { token } }),
   resendVerification: (email) => request('/auth/resend-verification', { method: 'POST', body: { email } }),
   forgotPassword: (email) => request('/auth/forgot-password', { method: 'POST', body: { email } }),
@@ -79,8 +81,8 @@ export const api = {
   updateCategory: (id, name, color) =>
     authed(`/finances/categories/${id}`, { method: 'PATCH', body: { name, color } }),
   deleteCategory: (id) => authed(`/finances/categories/${id}`, { method: 'DELETE' }),
-  expenses: (categoryId) =>
-    authed(categoryId == null ? '/finances/expenses' : `/finances/expenses?category_id=${categoryId}`),
+  expenses: (month, categoryId) =>
+    authed(`/finances/expenses?month=${month}${categoryId == null ? '' : `&category_id=${categoryId}`}`),
   setLimit: (categoryId, body) => authed(`/finances/limits/${categoryId}`, { method: 'PUT', body }),
   deleteLimit: (categoryId) => authed(`/finances/limits/${categoryId}`, { method: 'DELETE' }),
   reports: (month) =>

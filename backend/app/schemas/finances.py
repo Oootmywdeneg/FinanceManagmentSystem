@@ -103,7 +103,8 @@ class DashboardData(BaseModel):
     balance: float
     income: float
     expenses: float
-    trend_percentage: float
+    trend_percentage: Optional[float] = None 
+    today_expenses: float = 0.0
     transactions: List[TransactionItem]
     category_limits: List[CategoryLimitItem] # Nowe pole przekazujące limity z bazy
     group_summary: GroupSettlement

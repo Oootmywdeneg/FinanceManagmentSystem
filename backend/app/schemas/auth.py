@@ -89,3 +89,10 @@ class PreferencesUpdate(BaseModel):
 
 class PreferencesResponse(BaseModel):
   preferredChart: ChartType
+
+
+class DashboardSettings(BaseModel):
+  """Widoczność kart pulpitu; domyślnie wszystkie włączone."""
+  showMonthComparison: bool = True
+  showDailyBudget: bool = True
+  showExpenseCalendar: bool = True

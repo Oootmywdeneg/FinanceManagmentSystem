@@ -4,7 +4,7 @@ import { api } from '../api'
 import { formatMoney } from '../format'
 import { IconCalendar, IconChevronLeft, IconChevronRight } from './Icons'
 
-const MONTH_NAMES = [
+export const MONTH_NAMES = [
   'Styczeń',
   'Luty',
   'Marzec',

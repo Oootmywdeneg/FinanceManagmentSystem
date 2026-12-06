@@ -54,6 +54,12 @@ def get_next_month(year: int, month: int) -> tuple[int, int]:
     return year, month + 1
 
 
+def month_trend(current: float, previous: float) -> Optional[float]:
+    """Zmiana wydatków względem poprzedniego miesiąca w %; None, gdy brak wydatków w poprzednim miesiącu."""
+    if previous <= 0:
+        return None
+    return round((current - previous) / previous * 100, 1)
+
 def process_due_subscriptions(
     db: Session,
     user_id: Optional[int] = None,
@@ -213,71 +219,35 @@ def get_dashboard_data(
         debtor_text="zwraca Tobie",
         debt_amount=150.00,
     )
+    month_start = today.replace(day=1)
+    prev_month_start = (month_start - timedelta(days=1)).replace(day=1)
+    previous_expenses = float(
+        db.query(func.coalesce(func.sum(Transaction.amount), 0))
+        .filter(
+            Transaction.user_id == current_user.id,
+            Transaction.deleted_at.is_(None),
+            Transaction.type == "Expense",
+            Transaction.transaction_date >= prev_month_start,
+            Transaction.transaction_date < month_start,
+        )
+        .scalar()
+    )
+    today_expenses = sum(
+        float(tx.Transaction.amount)
+        for tx in monthly_transactions
+        if tx.Transaction.type == "Expense" and tx.Transaction.transaction_date == today
+    )
 
     return DashboardData(
         balance=balance,
         income=income,
         expenses=expenses,
-        trend_percentage=0.0, # Na ten moment brak danych z poprzedniego miesiąca, żeby wyliczyć trend
+        trend_percentage=month_trend(expenses, previous_expenses),
         transactions=transaction_items,
+        today_expenses=today_expenses,
         category_limits=category_limits,
         group_summary=group_summary
     )
-
-# Zostawiam poprzednią wersje w razie problemów (prawdopodobniej, jeżeli baza jest pusta)
-# @router.get("/dashboard", response_model=DashboardData)
-# def get_dashboard_data():
-#     # Zwraca dane dokładnie odpowiadające stałym z Dashboard.jsx
-#     return {
-#         "balance": 8450.00,
-#         "income": 12200.00,
-#         "expenses": -3750.00,
-#         "trend_percentage": 12.5,
-#         "transactions": [
-#             {
-#                 "id": 1,
-#                 "title": "Biedronka - Zakupy spożywcze",
-#                 "category": "Jedzenie",
-#                 "when": "Dziś, 14:30",
-#                 "amount": -145.50,
-#                 "kind": "expense",
-#             },
-#             {
-#                 "id": 2,
-#                 "title": "Netflix Subscription",
-#                 "category": "Rozrywka",
-#                 "when": "Dziś, 09:00",
-#                 "amount": -60.00,
-#                 "kind": "expense",
-#             },
-#             {
-#                 "id": 3,
-#                 "title": "Wynagrodzenie - Październik",
-#                 "category": "Przychód",
-#                 "when": "Wczoraj, 08:15",
-#                 "amount": 8200.00,
-#                 "kind": "income",
-#             },
-#             {
-#                 "id": 4,
-#                 "title": "Orlen - Paliwo",
-#                 "category": "Transport",
-#                 "when": "23 Paź 2026",
-#                 "amount": -250.00,
-#                 "kind": "expense",
-#             },
-#         ],
-#         "group_summary": {
-#             "trip_name": "Wyjazd do Pragi",
-#             "participants_count": 3,
-#             "user_share_percentage": 40,
-#             "user_share_amount": 1200.00,
-#             "debtor_initials": "DF",
-#             "debtor_text": "zwraca Tobie",
-#             "debt_amount": 150.00,
-#         },
-#     }
-
 
 @router.post("/expenses", status_code=status.HTTP_201_CREATED)
 def create_expense(
@@ -428,12 +398,17 @@ def ensure_category_name_free(db: Session, user: User, name: str, slug: str, exc
 
 @router.get("/expenses", response_model=list[ExpenseListItem])
 def list_expenses(
+    month: Optional[str] = Query(
+        None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$", description="Miesiąc YYYY-MM (domyślnie bieżący)"
+    ),
     category_id: Optional[int] = Query(None, description="Filtr: id kategorii"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Wydatki użytkownika od najnowszych, opcjonalnie tylko z jednej kategorii."""
     process_due_subscriptions(db, user_id=current_user.id)
+    year, mon = map(int,(month or date.today().strftime("%Y-%m")).split("-"))
+    start,end = date(year,mon,1), date(*get_next_month(year,mon),1)
     query = (
         db.query(Transaction, Category.name)
         .join(Category, Transaction.category_id == Category.id)
@@ -441,12 +416,13 @@ def list_expenses(
             Transaction.user_id == current_user.id,
             Transaction.deleted_at.is_(None),
             Transaction.type == "Expense",
+            Transaction.transaction_date >= start,
+            Transaction.transaction_date < end,
         )
     )
     if category_id is not None:
         query = query.filter(Transaction.category_id == category_id)
-    # shortcut: zawsze 100 najnowszych wydatków; dodać stronicowanie ("Pokaż starsze"), gdy lista urośnie
-    rows = query.order_by(Transaction.transaction_date.desc(), Transaction.created_at.desc()).limit(100).all()
+    rows = query.order_by(Transaction.transaction_date.desc(), Transaction.created_at.desc()).all()
     return [
         ExpenseListItem(
             id=tx.id,
@@ -925,4 +901,3 @@ def delete_subscription(
     )
     db.delete(sub)
     db.commit()
-
