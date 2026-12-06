@@ -11,11 +11,19 @@ import {
 } from '../components/Icons'
 import { api, errorMessage } from '../api'
 import { convertFromPln, formatMoney, formatParts } from '../format'
+import ExpenseCalendar, { MONTH_NAMES } from '../components/ExpenseCalendar'
 
-const DAILY_LIMIT = 120
-const DAILY_SPENT = 18
+const SHOW_COST_SHARING = false
+
+const DEFAULT_SETTINGS = { showMonthComparison: true, showDailyBudget: true, showExpenseCalendar: true }
+const WIDGETS = [
+  ['showMonthComparison', 'Porównanie z poprzednim miesiącem'],
+  ['showDailyBudget', 'Dzienny budżet'],
+  ['showExpenseCalendar', 'Kalendarz wydatków'],
+]
 
 const CURRENCIES = ['PLN', 'EUR', 'USD']
+const MONTHS_IN = ['w styczniu', 'w lutym', 'w marcu', 'w kwietniu', 'w maju', 'w czerwcu', 'w lipcu', 'w sierpniu', 'we wrześniu', 'w październiku', 'w listopadzie', 'w grudniu']
 
 const EMPTY_EXPENSE = {
   categoryId: '',
@@ -38,6 +46,7 @@ export default function Dashboard({ firstName, onLogout }) {
   // Edytowany limit (jeden naraz): { id: slug kategorii, value: tekst z pola }
   const [limitDraft, setLimitDraft] = useState(null)
   const [limitError, setLimitError] = useState('')
+  const [settings, setSettings] = useState(DEFAULT_SETTINGS)
   const [toast, setToast] = useState('')
 
   useEffect(() => {
@@ -70,6 +79,9 @@ export default function Dashboard({ firstName, onLogout }) {
     api.categories().then((result) => {
       if (result.ok) setCategories(result.data)
     })
+    api.dashboardSettings().then((result) => {
+      if (result.ok) setSettings(result.data)
+    })
   }, [])
 
   // Krótki komunikat znika sam po 4 sekundach
@@ -80,8 +92,18 @@ export default function Dashboard({ firstName, onLogout }) {
   }, [toast])
 
   const transactions = dashboard?.transactions ?? []
+  const now = new Date()
+  const trend = dashboard?.trend_percentage ?? null
+  const trendRounded = trend == null ? null : Math.round(trend)
+  const prevMonthIn = MONTHS_IN[(now.getMonth() + 11) % 12]
   // Kategorie z limitem; "spent" to suma prawdziwych wydatków z bieżącego miesiąca (liczona w API)
   const activeLimits = (dashboard?.category_limits ?? []).filter((item) => item.limit != null)
+  const limitsTotal = activeLimits.reduce((sum, cat) => sum + cat.limit, 0)
+  const todaySpent = dashboard?.today_expenses ?? 0
+  // Dni do końca miesiąca łącznie z dzisiejszym
+  const daysLeft = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1
+  // Odejmujemy wydatki sprzed dzisiaj, żeby kwota nie malała w ciągu dnia — dzisiejsze pokazuje pasek
+  const dailyBudget = Math.max(limitsTotal - ((dashboard?.expenses ?? 0) - todaySpent), 0) / daysLeft
   // Wszystkie kategorie z API (domyślne i własne) dla formularza i okna limitów; brak wpisu w API = brak limitu.
   // id = numer kategorii z bazy, slug = klucz, po którym pulpit zwraca limity
   const categoryLimits = categories.map((cat) => {
@@ -95,6 +117,18 @@ export default function Dashboard({ firstName, onLogout }) {
 
   function toggleMenu(name) {
     setMenu((current) => (current === name ? null : name))
+  }
+
+  // Zmiana widoczna od razu; przy błędzie zapisu wracamy do poprzedniego stanu
+  async function toggleWidget(key) {
+    const previous = settings
+    const next = { ...settings, [key]: !settings[key] }
+    setSettings(next)
+    const result = await api.saveDashboardSettings(next)
+    if (!result.ok) {
+      setSettings(previous)
+      setToast('Nie udało się zapisać ustawień pulpitu.')
+    }
   }
 
   function updateExpenseField(name, value) {
@@ -249,7 +283,7 @@ export default function Dashboard({ firstName, onLogout }) {
               <h1>Analiza wydatków</h1>
             </div>
             <div className="subtitle">
-              Październik 2026
+              {MONTH_NAMES[now.getMonth()]} {now.getFullYear()}
               <span className="subtitle-dot" aria-hidden="true">
                 •
               </span>
@@ -275,10 +309,41 @@ export default function Dashboard({ firstName, onLogout }) {
               </div>
             </div>
           </div>
-          <button type="button" className="btn-primary" onClick={openAddExpense}>
-            <IconPlus />
-            Dodaj wydatek
-          </button>
+          <div style={{ display: 'flex', gap: 12 }}>
+            <div className="popover" data-popover-root>
+              <button
+                type="button"
+                className="btn-outline"
+                aria-expanded={menu === 'customize'}
+                aria-haspopup="menu"
+                onClick={() => toggleMenu('customize')}
+              >
+                Dostosuj pulpit
+                <IconChevron />
+              </button>
+              {menu === 'customize' ? (
+                <div className="menu menu-end" role="menu">
+                  {WIDGETS.map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={settings[key]}
+                      className={settings[key] ? 'is-selected' : ''}
+                      onClick={() => toggleWidget(key)}
+                    >
+                      {settings[key] ? '✓ ' : ''}
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+            <button type="button" className="btn-primary" onClick={openAddExpense}>
+              <IconPlus />
+              Dodaj wydatek
+            </button>
+          </div>
         </header>
 
         <section className="grid-top">
@@ -322,27 +387,48 @@ export default function Dashboard({ firstName, onLogout }) {
               <span className="balance-cents">,{totalParts.cents}</span>
             </p>
 
-            <p className="trend-row">
-              <span className="trend">
-                <IconTrend />
-                +5.2%
-              </span>
-              <span className="muted">więcej niż we wrześniu</span>
-            </p>
+            {settings.showMonthComparison ? (
+              <p className="trend-row">
+                {trendRounded == null ? (
+                  <span className="muted">Brak danych z poprzedniego miesiąca</span>
+                ) : trendRounded === 0 ? (
+                  <span className="muted">Tyle samo co {prevMonthIn}</span>
+                ) : (
+                  <>
+                    <span className="trend">
+                      <IconTrend />
+                      {Math.abs(trendRounded)}%
+                    </span>
+                    <span className="muted">
+                      {trendRounded > 0 ? 'więcej' : 'mniej'} niż {prevMonthIn}
+                    </span>
+                  </>
+                )}
+              </p>
+            ) : null}
 
-            <div className="divider" />
+            {settings.showMonthComparison && settings.showDailyBudget ? <div className="divider" /> : null}
 
-            <div className="limit-row">
-              <div className="limit-head">
-                <span className="stat-label">Dzienny limit wydatków</span>
-                <span>
-                  {formatMoney(DAILY_LIMIT, currency)} {currency}
-                </span>
+            {settings.showDailyBudget ? (
+              <div className="limit-row">
+                {limitsTotal === 0 ? (
+                  <p className="muted">Ustaw limity, żeby zobaczyć dzienny budżet</p>
+                ) : (
+                  <>
+                    <div className="limit-head">
+                      <span className="stat-label">Możesz wydać ok. {Math.round(dailyBudget)} PLN dziennie</span>
+                      <span>{formatMoney(todaySpent, 'PLN')} PLN dziś</span>
+                    </div>
+                    <div className="limit-track">
+                      <div
+                        className={`limit-fill ${todaySpent > dailyBudget ? 'over' : 'blue'}`}
+                        style={{ width: `${dailyBudget > 0 ? Math.min(todaySpent / dailyBudget, 1) * 100 : 100}%` }}
+                      />
+                    </div>
+                  </>
+                )}
               </div>
-              <div className="limit-track">
-                <div className="limit-fill blue" style={{ width: `${(DAILY_SPENT / DAILY_LIMIT) * 100}%` }} />
-              </div>
-            </div>
+            ) : null}
           </article>
 
           <article className="card">
@@ -398,7 +484,7 @@ export default function Dashboard({ firstName, onLogout }) {
         </section>
 
         <section className="grid-bottom">
-          <article className="card">
+          <article className="card" style={settings.showExpenseCalendar ? undefined : { gridColumn: '1 / -1' }}>
             <div className="card-head">
               <h2>Ostatnie wydatki</h2>
               <button type="button" className="linkish" onClick={() => setShowAll((value) => !value)}>
@@ -434,6 +520,13 @@ export default function Dashboard({ firstName, onLogout }) {
             </ul>
           </article>
 
+          {settings.showExpenseCalendar ? (
+            <article className="card">
+              <ExpenseCalendar mini currency={currency} />
+            </article>
+          ) : null}
+
+          {SHOW_COST_SHARING ? (
           <article className="card group-card">
             <div className="card-head">
               <h2>Współdzielenie kosztów</h2>
@@ -483,6 +576,7 @@ export default function Dashboard({ firstName, onLogout }) {
               <span aria-hidden="true"> ›</span>
             </button>
           </article>
+          ) : null}
         </section>
       </main>
 
@@ -514,8 +608,8 @@ export default function Dashboard({ firstName, onLogout }) {
               </div>
 
               <div className="field">
-                <label htmlFor="expense-amount">Kwota ({currency})</label>
-                <input
+                <label htmlFor="expense-amount">Kwota (PLN)</label>
+                                <input
                   id="expense-amount"
                   type="number"
                   min="0.01"

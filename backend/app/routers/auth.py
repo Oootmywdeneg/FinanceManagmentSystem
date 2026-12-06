@@ -9,6 +9,7 @@ from app.mailer import send_email
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
 from app.models.user_profile import UserProfile
+from app.models.user_settings import UserSettings
 from app.schemas.auth import (
     EmailPayload,
     MessageResponse,
@@ -20,6 +21,7 @@ from app.schemas.auth import (
     UserLogin,
     UserProfileResponse,
     UserRegister,
+    DashboardSettings,
 )
 from app.security import (
     RateLimiter,
@@ -395,3 +397,34 @@ def update_preferences(
   profile.updated_at = _now()
   db.commit()
   return {"preferredChart": payload.preferredChart}
+
+
+@router.get("/me/settings", response_model=DashboardSettings)
+def get_settings(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+  """Zwraca ustawienia pulpitu; brak zapisanych ustawień = wszystkie karty widoczne."""
+  settings = db.query(UserSettings).filter(UserSettings.user_id == current_user.id).first()
+  if settings is None:
+    return DashboardSettings()
+  return DashboardSettings(
+      showMonthComparison=settings.show_month_comparison,
+      showDailyBudget=settings.show_daily_budget,
+      showExpenseCalendar=settings.show_expense_calendar,
+  )
+
+
+@router.put("/me/settings", response_model=DashboardSettings)
+def save_settings(
+    payload: DashboardSettings,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+  """Zapisuje widoczność kart pulpitu na koncie (ta sama na każdym urządzeniu)."""
+  settings = db.query(UserSettings).filter(UserSettings.user_id == current_user.id).first()
+  if settings is None:
+    settings = UserSettings(user_id=current_user.id)
+    db.add(settings)
+  settings.show_month_comparison = payload.showMonthComparison
+  settings.show_daily_budget = payload.showDailyBudget
+  settings.show_expense_calendar = payload.showExpenseCalendar
+  db.commit()
+  return payload
